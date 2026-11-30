@@ -599,6 +599,20 @@ class TestPersonalityConfig:
         with pytest.raises(ValueError):
             PersonalityConfig(bot_name="<script>alert(1)</script>")
 
+    def test_stats_level_is_unset_by_default_and_not_serialized(self):
+        personality = PersonalityConfig()
+        assert personality.stats_level is None
+        assert "stats_level" not in personality.model_dump()
+
+    @pytest.mark.parametrize("level", ["none", "one_per_pick", "extended"])
+    def test_accepts_each_stats_level_and_serializes_it(self, level):
+        personality = PersonalityConfig(stats_level=level)
+        assert personality.model_dump(mode="json")["stats_level"] == level
+
+    def test_rejects_unknown_stats_level(self):
+        with pytest.raises(ValidationError):
+            PersonalityConfig(stats_level="full")
+
 
 class TestLocaleConfig:
     def test_create_locale_config(self):

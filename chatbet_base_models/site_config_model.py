@@ -390,6 +390,14 @@ class PersonalityArchetype(str, Enum):
     MOTIVATIONAL_COACH = "motivational_coach"
 
 
+class StatsLevel(str, Enum):
+    """How much data the agent adds to justify a recommended pick (CU-17tmdg7mhxc)."""
+
+    NONE = "none"
+    ONE_PER_PICK = "one_per_pick"
+    EXTENDED = "extended"
+
+
 import re as _re
 
 _HTML_PATTERN = _re.compile(r"<[^>]+>|javascript\s*:|on\w+\s*=", _re.IGNORECASE)
@@ -412,6 +420,21 @@ class PersonalityConfig(BaseModel):
     )
     welcome_message: Optional[str] = Field(default=None, max_length=500)
     waiting_phrases: Optional[List[str]] = Field(default=None)
+    stats_level: Optional[StatsLevel] = Field(
+        default=None,
+        description="Data shown with each recommended pick. None = the agent's default (none).",
+    )
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_stats_level(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Same reason as MoneyLimits._drop_unset_recommendation_limits: a null key
+        # written on every save would break services on an older base-models.
+        data = handler(self)
+        if data.get("stats_level") is None:
+            data.pop("stats_level", None)
+        return data
 
     @field_validator("bot_name")
     @classmethod
