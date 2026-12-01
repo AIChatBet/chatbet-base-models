@@ -202,10 +202,34 @@ class TwilioConfig(BaseModel):
     authentication_type: Optional[TwilioAuthChannel] = None
 
 
+# What Telegram accepts as `secret_token` in setWebhook.
+TELEGRAM_WEBHOOK_SECRET_PATTERN = r"^[A-Za-z0-9_-]{1,256}$"
+
+
 class TelegramConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str
     webhook_url: Optional[str] = None
+    webhook_secret: Optional[str] = Field(
+        default=None,
+        pattern=TELEGRAM_WEBHOOK_SECRET_PATTERN,
+        description=(
+            "Secret registered with setWebhook (CU-17tmdg7ny9q). Telegram repeats it in "
+            "the X-Telegram-Bot-Api-Secret-Token header of every update. None = the "
+            "webhook was registered without one."
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_webhook_secret(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Same reason as MoneyLimits._drop_unset_recommendation_limits: a null key
+        # written on every save would break services on an older base-models.
+        data = handler(self)
+        if data.get("webhook_secret") is None:
+            data.pop("webhook_secret", None)
+        return data
 
 
 # Configuración WHAPI
