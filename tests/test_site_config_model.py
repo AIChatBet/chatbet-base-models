@@ -323,6 +323,22 @@ class TestIntegrationConfigs:
         assert config.token == "bot_token"
         assert config.webhook_url == "https://example.com/webhook"
 
+    def test_telegram_webhook_secret_is_unset_by_default_and_not_serialized(self):
+        config = TelegramConfig(token="bot_token")
+        assert config.webhook_secret is None
+        assert "webhook_secret" not in config.model_dump()
+
+    def test_telegram_webhook_secret_is_kept_and_serialized(self):
+        config = TelegramConfig(token="bot_token", webhook_secret="aZ09_-secret")
+        assert config.model_dump()["webhook_secret"] == "aZ09_-secret"
+
+    @pytest.mark.parametrize(
+        "secret", ["", "with space", "symbols!", "x" * 257], ids=["empty", "space", "symbol", "too long"]
+    )
+    def test_telegram_webhook_secret_rejects_what_telegram_would_reject(self, secret):
+        with pytest.raises(ValidationError):
+            TelegramConfig(token="bot_token", webhook_secret=secret)
+
     def test_whapi_config(self):
         config = WhapiConfig(api_url="https://whapi.example.com", token="whapi_token")
         assert config.provider == "whapi"
