@@ -110,6 +110,7 @@ from .platform_endpoints import (
     MarketsEndpoints,
     SportCatalogEndpoints,
     LotteryEndpoints,
+    DynamicParlaysEndpoints,
     APIEndpoints,
     APIEndpointsDB,
 )
@@ -271,6 +272,7 @@ __all__ = [
     "MarketsEndpoints",
     "SportCatalogEndpoints",
     "LotteryEndpoints",
+    "DynamicParlaysEndpoints",
     "APIEndpoints",
     "APIEndpointsDB",
     # Site Configuration

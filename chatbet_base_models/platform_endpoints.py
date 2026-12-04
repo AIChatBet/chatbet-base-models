@@ -160,6 +160,19 @@ class LotteryEndpoints(BaseModel):
     get_tickets: Optional[Endpoint] = None  # the user's tickets
 
 
+class DynamicParlaysEndpoints(BaseModel):
+    """Where an operator exposes Dynamic Parlays (a combo that still pays with up to N
+    losing legs) when it does so on routes of its own. An operator that serves them on its
+    combo routes (``combos.get_combo_profit`` and ``combos.place_combo`` with the optional
+    ``dynamic`` block, as ChatBet's mock does) needs no entry here: the group is absent and
+    the frontend keeps calling the combo routes. Fixed URLs, like every endpoint here."""
+
+    model_config = ConfigDict(extra="forbid")
+    get_quote: Optional[Endpoint] = None  # the combo quote with the dynamic block (cuts, ladders)
+    place: Optional[Endpoint] = None  # place the combo as a dynamic parlay: moves money
+    get_bet: Optional[Endpoint] = None  # one placed dynamic parlay: its ladder and statuses
+
+
 # ======================
 # Unified Endpoints
 # ======================
@@ -178,6 +191,7 @@ class APIEndpoints(BaseModel):
     sport_catalog: Optional[SportCatalogEndpoints] = None
     markets: Optional[MarketsEndpoints] = None
     lottery: Optional[LotteryEndpoints] = None
+    dynamic_parlays: Optional[DynamicParlaysEndpoints] = None
 
 
 # =========================================================
