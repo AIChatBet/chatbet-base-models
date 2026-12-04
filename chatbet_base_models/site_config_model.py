@@ -638,6 +638,28 @@ class FeaturesConfig(BaseModel):
         default=False,
         description="Minimal-buttons / conversational experiment (per-company rollout, Spike CU-86ahdec0v). When True, the agent replies text-first and channel-services renders no navigation buttons (only the bet-summary Confirmar button). When False, the standard button-driven flow is unchanged.",
     )
+    dynamic_parlays: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Offer Dynamic Parlays (a combo that still pays with up to N losing legs) on "
+            "this company: the frontend asks the operator for the dynamic quote "
+            "(`dynamic: true` on the combo quote) and shows the option when the operator "
+            "answers it eligible. None or False = never asked, never shown. Only an "
+            "operator that implements the dynamic block can have it on."
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_dynamic_parlays(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Same reason as MoneyLimits._drop_unset_recommendation_limits: a null key
+        # written on every save would break services on an older base-models. The key
+        # is stored only once an operator sets it (true or false).
+        data = handler(self)
+        if data.get("dynamic_parlays") is None:
+            data.pop("dynamic_parlays", None)
+        return data
     suggested_prompts: Optional[bool] = Field(
         default=False,
         description="Offer suggested questions under the bot's answers (per-company rollout, CU-17tmdg7mhkd). The questions come from the company's `suggested_prompts` record, or from the agent's default catalog when there is none.",
