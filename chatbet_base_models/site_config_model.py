@@ -11,7 +11,9 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    SerializerFunctionWrapHandler,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -59,6 +61,15 @@ class AliasProbabilities(str, Enum):
 # ==========================="
 
 
+# Optional limits a config is stored without until the operator sets them. See
+# MoneyLimits._drop_unset_recommendation_limits.
+_OPTIONAL_RECOMMENDATION_LIMITS = (
+    "min_recommended_leg_odds",
+    "min_recommended_total_odds",
+    "combo_default_legs",
+)
+
+
 class MoneyLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
     min_bet_amount: Decimal = Field(ge=0)
@@ -72,12 +83,27 @@ class MoneyLimits(BaseModel):
         default=None,
         description="Maximum absolute payout per ticket, in the operator's currency. None/0 = no cap.",
     )
+    min_recommended_leg_odds: Optional[Decimal] = Field(
+        default=None,
+        description="Operator floor for the odds of each selection of a recommended combo. No recommendation style may go below it. None = no floor.",
+    )
+    min_recommended_total_odds: Optional[Decimal] = Field(
+        default=None,
+        description="Operator floor for the total odds of a recommended combo. No recommendation style may go below it. None = no floor.",
+    )
+    combo_default_legs: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="How many matches a recommended combo has when the user does not say. None = the agent's default.",
+    )
 
     @field_validator(
         "min_bet_amount",
         "max_bet_amount",
         "max_win_multiplier",
         "max_potential_win",
+        "min_recommended_leg_odds",
+        "min_recommended_total_odds",
         mode="before",
     )
     @classmethod
@@ -98,6 +124,19 @@ class MoneyLimits(BaseModel):
         if isinstance(min_val, Decimal) and v <= min_val:
             raise ValueError("max_bet_amount must be greater than min_bet_amount")
         return v
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_recommendation_limits(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Every consumer validates this row with extra="forbid": writing these keys
+        # as null on every save would break each service still on an older
+        # base-models. They are stored only once the operator sets them.
+        data = handler(self)
+        for name in _OPTIONAL_RECOMMENDATION_LIMITS:
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
 
 
 class TestConfig(BaseModel):
@@ -163,10 +202,34 @@ class TwilioConfig(BaseModel):
     authentication_type: Optional[TwilioAuthChannel] = None
 
 
+# What Telegram accepts as `secret_token` in setWebhook.
+TELEGRAM_WEBHOOK_SECRET_PATTERN = r"^[A-Za-z0-9_-]{1,256}$"
+
+
 class TelegramConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: str
     webhook_url: Optional[str] = None
+    webhook_secret: Optional[str] = Field(
+        default=None,
+        pattern=TELEGRAM_WEBHOOK_SECRET_PATTERN,
+        description=(
+            "Secret registered with setWebhook (CU-17tmdg7ny9q). Telegram repeats it in "
+            "the X-Telegram-Bot-Api-Secret-Token header of every update. None = the "
+            "webhook was registered without one."
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_webhook_secret(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Same reason as MoneyLimits._drop_unset_recommendation_limits: a null key
+        # written on every save would break services on an older base-models.
+        data = handler(self)
+        if data.get("webhook_secret") is None:
+            data.pop("webhook_secret", None)
+        return data
 
 
 # Configuración WHAPI
@@ -351,6 +414,14 @@ class PersonalityArchetype(str, Enum):
     MOTIVATIONAL_COACH = "motivational_coach"
 
 
+class StatsLevel(str, Enum):
+    """How much data the agent adds to justify a recommended pick (CU-17tmdg7mhxc)."""
+
+    NONE = "none"
+    ONE_PER_PICK = "one_per_pick"
+    EXTENDED = "extended"
+
+
 import re as _re
 
 _HTML_PATTERN = _re.compile(r"<[^>]+>|javascript\s*:|on\w+\s*=", _re.IGNORECASE)
@@ -373,6 +444,21 @@ class PersonalityConfig(BaseModel):
     )
     welcome_message: Optional[str] = Field(default=None, max_length=500)
     waiting_phrases: Optional[List[str]] = Field(default=None)
+    stats_level: Optional[StatsLevel] = Field(
+        default=None,
+        description="Data shown with each recommended pick. None = the agent's default (none).",
+    )
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_stats_level(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Same reason as MoneyLimits._drop_unset_recommendation_limits: a null key
+        # written on every save would break services on an older base-models.
+        data = handler(self)
+        if data.get("stats_level") is None:
+            data.pop("stats_level", None)
+        return data
 
     @field_validator("bot_name")
     @classmethod
@@ -405,11 +491,45 @@ class PersonalityConfig(BaseModel):
 # ==========================="
 
 
+class CompanyType(str, Enum):
+    """What a company sells: sports bets or lottery tickets.
+
+    A sportbook company has a ``sportbook_config`` row and the sports catalog. A
+    lottery company has a ``lottery_config`` row, the lottery catalog and the
+    ``lottery`` endpoint group, and no sportbook at all (no sports, fixtures, odds
+    or bets).
+    """
+
+    SPORTBOOK = "sportbook"
+    LOTTERY = "lottery"
+
+
 class Identity(BaseModel):
     model_config = ConfigDict(extra="forbid")
     site_name: str
     company_id: str
     site_url: HttpUrl
+    company_type: CompanyType = Field(
+        default=CompanyType.SPORTBOOK,
+        description=(
+            "What the company sells. Absent means 'sportbook', so every company "
+            "stored before this field existed keeps working unchanged."
+        ),
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_default_company_type(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # A sportbook company is serialized without `company_type`. Every consumer
+        # validates this row with extra="forbid": if re-saving a sportbook company
+        # (the back office writes the full dump) added the key, every service still
+        # on an older base-models would fail to load that company. Only lottery
+        # companies carry the field, and they need the new models anyway.
+        data = handler(self)
+        if self.company_type is CompanyType.SPORTBOOK:
+            data.pop("company_type", None)
+        return data
 
 
 class LocaleConfig(BaseModel):
@@ -517,6 +637,14 @@ class FeaturesConfig(BaseModel):
     minimal_buttons: Optional[bool] = Field(
         default=False,
         description="Minimal-buttons / conversational experiment (per-company rollout, Spike CU-86ahdec0v). When True, the agent replies text-first and channel-services renders no navigation buttons (only the bet-summary Confirmar button). When False, the standard button-driven flow is unchanged.",
+    )
+    suggested_prompts: Optional[bool] = Field(
+        default=False,
+        description="Offer suggested questions under the bot's answers (per-company rollout, CU-17tmdg7mhkd). The questions come from the company's `suggested_prompts` record, or from the agent's default catalog when there is none.",
+    )
+    answer_feedback: Optional[bool] = Field(
+        default=False,
+        description="Ask the user to rate the bot's answers with thumbs up / thumbs down (per-company rollout, CU-17tmdg7mhkd).",
     )
     fixture_range_days: Optional[int] = Field(
         default=7,
@@ -639,6 +767,104 @@ class AuthConfig(BaseModel):
 
 
 # ==========================="
+# Recommendation style
+# ==========================="
+
+RecommendationStyleKey = Literal["safe", "balanced", "high_value"]
+
+_MARKETS_DESCRIPTION = (
+    "Allowed market types by sport id. A sport that is not listed has no restriction."
+)
+
+
+class SingleBetStyleRules(BaseModel):
+    """What a recommendation style allows in a single bet. An unset value means
+    the agent's default for that style."""
+
+    model_config = ConfigDict(extra="forbid")
+    odds_min: Optional[Decimal] = Field(default=None, description="Lowest odds of a pick.")
+    odds_max: Optional[Decimal] = Field(default=None, description="Highest odds of a pick.")
+    options_min: Optional[int] = Field(
+        default=None, description="Fewest picks offered in one answer."
+    )
+    options_max: Optional[int] = Field(
+        default=None, description="Most picks offered in one answer."
+    )
+    markets: dict[str, list[str]] = Field(
+        default_factory=dict, description=_MARKETS_DESCRIPTION
+    )
+
+
+class ComboStyleRules(BaseModel):
+    """What a recommendation style allows in a combo. An unset value means the
+    agent's default for that style."""
+
+    model_config = ConfigDict(extra="forbid")
+    leg_odds_min: Optional[Decimal] = Field(
+        default=None, description="Lowest odds of each selection."
+    )
+    leg_odds_max: Optional[Decimal] = Field(
+        default=None, description="Highest odds of each selection."
+    )
+    total_odds_min: Optional[Decimal] = Field(
+        default=None, description="Lowest total odds of the combo."
+    )
+    total_odds_max: Optional[Decimal] = Field(
+        default=None, description="Highest total odds of the combo."
+    )
+    legs_min: Optional[int] = Field(default=None, description="Fewest matches in the combo.")
+    legs_max: Optional[int] = Field(default=None, description="Most matches in the combo.")
+    markets: dict[str, list[str]] = Field(
+        default_factory=dict, description=_MARKETS_DESCRIPTION
+    )
+
+
+class RecommendationStyleProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(
+        default=True,
+        description=(
+            "A disabled style is never used, even when the user asks for it. The "
+            "first style of a priority list stays active whatever this says."
+        ),
+    )
+    single: SingleBetStyleRules = Field(default_factory=SingleBetStyleRules)
+    combo: ComboStyleRules = Field(default_factory=ComboStyleRules)
+
+
+class RecommendationStyles(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    safe: RecommendationStyleProfile = Field(default_factory=RecommendationStyleProfile)
+    balanced: RecommendationStyleProfile = Field(
+        default_factory=RecommendationStyleProfile
+    )
+    high_value: RecommendationStyleProfile = Field(
+        default_factory=RecommendationStyleProfile
+    )
+
+
+class RecommendationStyleConfig(BaseModel):
+    """How the agent recommends bets for this operator (CU-17tmdg7mhxc).
+
+    Ranges are not cross-checked here on purpose: the agent falls back to its own
+    default for a missing or inconsistent value, while a validation error would
+    make every service fail to load the whole company. The back office validates
+    them before saving.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    priority_combo: list[RecommendationStyleKey] = Field(
+        default_factory=list,
+        description="Styles in order of preference for combos. The first one is the default.",
+    )
+    priority_single: list[RecommendationStyleKey] = Field(
+        default_factory=list,
+        description="Styles in order of preference for single bets. The first one is the default.",
+    )
+    styles: RecommendationStyles = Field(default_factory=RecommendationStyles)
+
+
+# ==========================="
 # General Config (no core wrapper)
 # ==========================="
 
@@ -735,6 +961,21 @@ class SiteConfig(BaseModel):
             "operators without an explicit auth block keep the legacy OTP path."
         ),
     )
+    recommendation_style: Optional[RecommendationStyleConfig] = Field(
+        default=None,
+        description="Recommendation styles set by the operator. None = the agent's defaults.",
+    )
+
+    @model_serializer(mode="wrap")
+    def _drop_unset_recommendation_style(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, Any]:
+        # Same reason as MoneyLimits._drop_unset_recommendation_limits: a null key
+        # written on every save would break services on an older base-models.
+        data = handler(self)
+        if data.get("recommendation_style") is None:
+            data.pop("recommendation_style", None)
+        return data
 
     @model_validator(mode="after")
     def _validate_auth_compatibility(self) -> "SiteConfig":

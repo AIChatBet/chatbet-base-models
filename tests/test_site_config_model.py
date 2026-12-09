@@ -323,6 +323,22 @@ class TestIntegrationConfigs:
         assert config.token == "bot_token"
         assert config.webhook_url == "https://example.com/webhook"
 
+    def test_telegram_webhook_secret_is_unset_by_default_and_not_serialized(self):
+        config = TelegramConfig(token="bot_token")
+        assert config.webhook_secret is None
+        assert "webhook_secret" not in config.model_dump()
+
+    def test_telegram_webhook_secret_is_kept_and_serialized(self):
+        config = TelegramConfig(token="bot_token", webhook_secret="aZ09_-secret")
+        assert config.model_dump()["webhook_secret"] == "aZ09_-secret"
+
+    @pytest.mark.parametrize(
+        "secret", ["", "with space", "symbols!", "x" * 257], ids=["empty", "space", "symbol", "too long"]
+    )
+    def test_telegram_webhook_secret_rejects_what_telegram_would_reject(self, secret):
+        with pytest.raises(ValidationError):
+            TelegramConfig(token="bot_token", webhook_secret=secret)
+
     def test_whapi_config(self):
         config = WhapiConfig(api_url="https://whapi.example.com", token="whapi_token")
         assert config.provider == "whapi"
@@ -599,6 +615,20 @@ class TestPersonalityConfig:
         with pytest.raises(ValueError):
             PersonalityConfig(bot_name="<script>alert(1)</script>")
 
+    def test_stats_level_is_unset_by_default_and_not_serialized(self):
+        personality = PersonalityConfig()
+        assert personality.stats_level is None
+        assert "stats_level" not in personality.model_dump()
+
+    @pytest.mark.parametrize("level", ["none", "one_per_pick", "extended"])
+    def test_accepts_each_stats_level_and_serializes_it(self, level):
+        personality = PersonalityConfig(stats_level=level)
+        assert personality.model_dump(mode="json")["stats_level"] == level
+
+    def test_rejects_unknown_stats_level(self):
+        with pytest.raises(ValidationError):
+            PersonalityConfig(stats_level="full")
+
 
 class TestLocaleConfig:
     def test_create_locale_config(self):
@@ -656,6 +686,30 @@ class TestFeaturesConfig:
         assert features.chatbet_version == ChatbetVersion.V2
         assert features.multigames_response is True
         assert features.see_in_combo is True
+
+    def test_suggested_prompts_and_answer_feedback_are_off_by_default(self):
+        features = FeaturesConfig(
+            odd_type=OddType.DECIMAL,
+            validation=ValidationMethod.EMAIL,
+            combos=True,
+            multigames_response=True,
+            see_in_combo=True,
+        )
+        assert features.suggested_prompts is False
+        assert features.answer_feedback is False
+
+    def test_suggested_prompts_and_answer_feedback_can_be_turned_on(self):
+        features = FeaturesConfig(
+            odd_type=OddType.DECIMAL,
+            validation=ValidationMethod.EMAIL,
+            combos=True,
+            multigames_response=True,
+            see_in_combo=True,
+            suggested_prompts=True,
+            answer_feedback=True,
+        )
+        assert features.suggested_prompts is True
+        assert features.answer_feedback is True
 
     def test_features_config_default_alias_probabilities(self):
         features = FeaturesConfig(
