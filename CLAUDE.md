@@ -69,6 +69,7 @@ HTTP endpoint configuration for APIs:
 - `AuthEndpoints`, `UsersEndpoints`, `SportsEndpoints`, `FixturesEndpoints`: Endpoint groups
 - `SportCatalogEndpoints`: Sport Catalog endpoints (get_sports, get_regions, get_tournaments, get_markets)
 - `LotteryEndpoints`: endpoints of a lottery company (lotteries, draws, numbers, purchase, tickets); fixed URLs, what varies goes in `params`
+- `DynamicParlaysEndpoints`: where an operator exposes Dynamic Parlays on routes of its own (get_quote, place, get_bet); absent when it serves them on its combo routes with the `dynamic` block (the mock does)
 - `APIEndpoints`: Unified container
 - `APIEndpointsDB`: DynamoDB variant with factory method
 
@@ -77,7 +78,7 @@ Complete site configuration:
 - `Identity`: Company and site name, and `company_type` (`CompanyType`: `sportbook` | `lottery`; absent = `sportbook`). A sportbook company is serialized **without** `company_type`, so re-saving it never writes a key that services on an older base-models reject (`extra="forbid"`); only lottery companies carry it
 - `MoneyLimits`: Betting limits (min/max)
 - `Integrations`: Meilisearch, Twilio, Telegram, WhatsApp, Bitly
-- `FeaturesConfig`: odd_type, validation_method, etc.
+- `FeaturesConfig`: odd_type, validation_method, etc.; `dynamic_parlays` (Optional, omitted from the dump while unset: the frontend asks the operator for the dynamic quote only when True)
 - `SiteConfig` / `SiteConfigDB`: Complete configuration
 
 ### sportbook_config.py
