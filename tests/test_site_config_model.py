@@ -687,6 +687,21 @@ class TestFeaturesConfig:
         assert features.multigames_response is True
         assert features.see_in_combo is True
 
+    def test_share_bet_is_unset_by_default_and_not_stored_until_set(self):
+        """A null key written on every save would break services on an older base-models."""
+        base = dict(
+            odd_type=OddType.DECIMAL,
+            validation=ValidationMethod.EMAIL,
+            combos=True,
+            multigames_response=True,
+            see_in_combo=True,
+        )
+        features = FeaturesConfig(**base)
+        assert features.share_bet is None
+        assert "share_bet" not in features.model_dump()
+        assert FeaturesConfig(**base, share_bet=True).model_dump()["share_bet"] is True
+        assert FeaturesConfig(**base, share_bet=False).model_dump()["share_bet"] is False
+
     def test_suggested_prompts_and_answer_feedback_are_off_by_default(self):
         features = FeaturesConfig(
             odd_type=OddType.DECIMAL,

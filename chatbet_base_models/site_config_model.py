@@ -649,6 +649,16 @@ class FeaturesConfig(BaseModel):
         ),
     )
 
+    share_bet: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Let people share a placed bet on this company: the receipt offers a share "
+            "code (`SB:<code>`) and a code sent to the bot loads that bet. On only together "
+            "with `platform_endpoints.bets.get_shared_bet`. None or False = no share button, "
+            "codes are not read."
+        ),
+    )
+
     @model_serializer(mode="wrap")
     def _drop_unset_dynamic_parlays(
         self, handler: SerializerFunctionWrapHandler
@@ -657,8 +667,9 @@ class FeaturesConfig(BaseModel):
         # written on every save would break services on an older base-models. The key
         # is stored only once an operator sets it (true or false).
         data = handler(self)
-        if data.get("dynamic_parlays") is None:
-            data.pop("dynamic_parlays", None)
+        for unset in ("dynamic_parlays", "share_bet"):
+            if data.get(unset) is None:
+                data.pop(unset, None)
         return data
     suggested_prompts: Optional[bool] = Field(
         default=False,
