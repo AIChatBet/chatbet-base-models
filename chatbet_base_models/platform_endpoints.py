@@ -111,6 +111,10 @@ class OddsEndpoints(BaseModel):
 class BetsEndpoints(BaseModel):
     model_config = ConfigDict(extra="forbid")
     place_bet: Optional[Endpoint] = None
+    #: Where a shared bet is read by its code (the sportbook's
+    #: `GET /api/v1/shared-bets/{company}/{code}`; `{code}` stays a placeholder in the
+    #: stored URL). Sharing is on for a company with this and `features.share_bet`.
+    get_shared_bet: Optional[Endpoint] = None
 
 
 class TransactionsEndpoints(BaseModel):
